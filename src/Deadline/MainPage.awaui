@@ -1,0 +1,428 @@
+@using System.Globalization
+@using System.IO
+@using System.Text.Json
+
+@{
+    var plan = CurrentPlan;
+    var now = Now;
+    var schedule = Schedule.Calculate(plan, now);
+    var timeLeft = plan.Deadline - now;
+    var hasUnfinished = schedule.Tasks.Count > 0;
+    var missedDeadline = timeLeft <= TimeSpan.Zero;
+    var overrun = hasUnfinished && schedule.Buffer < TimeSpan.Zero;
+    var progress = plan.Tasks.Length == 0 ? 0 : (double)schedule.CompletedCount / plan.Tasks.Length;
+    var cutoffStyle = PositionStyle(schedule.DeadlinePosition);
+}
+
+<div class="workspace">
+    <div class="app-header">
+        <div class="brand">
+            <div class="brand-icon"><Icon Document="@LucideIcons.LayoutDashboard" Size="24px" /></div>
+            <div class="brand-copy">
+                <text class="app-title">交稿倒计时</text>
+                <text class="muted small">安排任务，看看能否按时交稿</text>
+            </div>
+        </div>
+        <AwAUI.Shadcn.Button Variant="ButtonVariant.Outline" Class="secondary-action" @onclick="OpenDeadlineEditor">
+            <Icon Document="@LucideIcons.Calendar" Size="16px" />
+            修改截止时间
+        </AwAUI.Shadcn.Button>
+    </div>
+
+    @if (EditingDeadline)
+    {
+        <div class="deadline-editor">
+            <div class="deadline-editor-copy">
+                <text class="field-label">截止时间</text>
+                <text class="muted small">本地时间 · 年-月-日 时:分</text>
+            </div>
+            <AwAUI.Shadcn.Input Value="@DeadlineDraft" ValueChanged="OnDeadlineChanged" Placeholder="2026-12-24 10:00" Class="deadline-input" />
+            <AwAUI.Shadcn.Button @onclick="SaveDeadline">保存</AwAUI.Shadcn.Button>
+            <AwAUI.Shadcn.Button Variant="ButtonVariant.Ghost" @onclick="CancelDeadline">取消</AwAUI.Shadcn.Button>
+        </div>
+    }
+
+    @if (Message.Length > 0)
+    {
+        <div class="notice"><Icon Document="@LucideIcons.TriangleAlert" Size="16px" /><text>@Message</text></div>
+    }
+
+    <div class="overview">
+        <div class="countdown">
+            <div class="countdown-label">
+                <Icon Document="@LucideIcons.Circle" Size="15px" />
+                <text>@(missedDeadline ? "已经截稿" : "距离交稿")</text>
+            </div>
+            <text class="countdown-time">@Countdown(timeLeft)</text>
+            <text class="overview-detail">截止 · @plan.Deadline.ToLocalTime().ToString("MM 月 dd 日 HH:mm")</text>
+        </div>
+        <div class="overview-metrics">
+            <div class="metric">
+                <text class="metric-label">预计完成</text>
+                <text class="metric-value">@(hasUnfinished ? ClockLabel(schedule.Finish, now) : "—")</text>
+                @if (hasUnfinished)
+                {
+                    <text class="@(overrun ? "metric-tag late-tag" : "metric-tag")">@(overrun ? $"超出 {Duration(-schedule.Buffer)}" : $"余量 {Duration(schedule.Buffer)}")</text>
+                }
+                else
+                {
+                    <text class="overview-detail">@(plan.Tasks.Length > 0 ? "全部任务已完成" : "等待安排任务")</text>
+                }
+            </div>
+            <div class="metric">
+                <text class="metric-label">完成进度</text>
+                <text class="metric-value">@schedule.CompletedCount / @plan.Tasks.Length</text>
+                <div class="progress-track">
+                    <div class="progress-fill" style="@WidthStyle(progress)"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="panels">
+        <div class="panel">
+            <div class="panel-header">
+                <div class="panel-heading">
+                    <text class="panel-title">任务清单</text>
+                    <text class="muted small">@schedule.Tasks.Count 项待办 · 预计 @Duration(schedule.Work)</text>
+                </div>
+                @if (plan.Tasks.Length == 0)
+                {
+                    <AwAUI.Shadcn.Button Variant="ButtonVariant.Outline" Class="secondary-action" @onclick="LoadExample">
+                        使用示例
+                    </AwAUI.Shadcn.Button>
+                }
+            </div>
+
+            <div class="task-list">
+                @if (plan.Tasks.Length == 0)
+                {
+                    <div class="empty-space">
+                        <div class="empty-icon"><Icon Document="@LucideIcons.GripVertical" Size="23px" /></div>
+                        <text class="empty-title">还没有任务</text>
+                        <text class="muted small">从你交稿前要做的第一件事开始。</text>
+                    </div>
+                }
+                @for (var i = 0; i < plan.Tasks.Length; i++)
+                {
+                    var task = plan.Tasks[i];
+                    <div @key="task.Id" class="@(task.Id == EditingTaskId ? "task-row selected-task" : "task-row")">
+                        <AwAUI.Shadcn.Button Variant="ButtonVariant.Outline" Class="@(task.Done ? "task-check checked" : "task-check")" @onclick="() => ToggleDone(task.Id)">
+                            <Icon Document="@(task.Done ? LucideIcons.Check : LucideIcons.Circle)" Size="15px" Label="@(task.Done ? "恢复为待办" : "标记完成")" />
+                        </AwAUI.Shadcn.Button>
+                        <text class="@(task.Done ? "task-name done-name" : "task-name")">@task.Title</text>
+                        <text class="task-time">@Duration(TimeSpan.FromMinutes(task.Minutes))</text>
+                        <div class="row-actions">
+                            <AwAUI.Shadcn.Button Variant="ButtonVariant.Ghost" Class="icon-action" Disabled="@(i == 0)" @onclick="() => MoveTask(task.Id, -1)">
+                                <Icon Document="@LucideIcons.ChevronUp" Size="15px" Label="上移" />
+                            </AwAUI.Shadcn.Button>
+                            <AwAUI.Shadcn.Button Variant="ButtonVariant.Ghost" Class="icon-action" Disabled="@(i == plan.Tasks.Length - 1)" @onclick="() => MoveTask(task.Id, 1)">
+                                <Icon Document="@LucideIcons.ArrowDown" Size="15px" Label="下移" />
+                            </AwAUI.Shadcn.Button>
+                            <AwAUI.Shadcn.Button Variant="ButtonVariant.Ghost" Class="icon-action" @onclick="() => EditTask(task)">
+                                <Icon Document="@LucideIcons.Ellipsis" Size="15px" Label="编辑" />
+                            </AwAUI.Shadcn.Button>
+                            <AwAUI.Shadcn.Button Variant="ButtonVariant.Ghost" Class="icon-action delete-action" @onclick="() => DeleteTask(task.Id)">
+                                <Icon Document="@LucideIcons.X" Size="15px" Label="删除" />
+                            </AwAUI.Shadcn.Button>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <div class="task-editor">
+                <div class="task-title-field">
+                    <text class="field-label">@(EditingTaskId is null ? "新任务" : "正在编辑")</text>
+                    <AwAUI.Shadcn.Input Value="@TaskTitle" ValueChanged="OnTitleChanged" Placeholder="例如：整理界面截图" />
+                </div>
+                <div class="minutes-field">
+                    <text class="field-label">分钟</text>
+                    <AwAUI.Shadcn.Input Value="@TaskMinutes" ValueChanged="OnMinutesChanged" Placeholder="30" />
+                </div>
+                <AwAUI.Shadcn.Button Class="primary-action" @onclick="SaveTask">
+                    <Icon Document="@(EditingTaskId is null ? LucideIcons.Plus : LucideIcons.Check)" Size="16px" />
+                    @(EditingTaskId is null ? "添加" : "保存")
+                </AwAUI.Shadcn.Button>
+                @if (EditingTaskId is not null)
+                {
+                    <AwAUI.Shadcn.Button Variant="ButtonVariant.Ghost" @onclick="ResetTaskEditor">取消</AwAUI.Shadcn.Button>
+                }
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-header">
+                <div class="panel-heading">
+                    <text class="panel-title">预计时间轴</text>
+                    <text class="muted small">未完成的任务从现在起顺序排布</text>
+                </div>
+            </div>
+
+            @if (hasUnfinished)
+            {
+                <div class="timeline-axis">
+                    <text class="axis-label">现在 @now.ToLocalTime().ToString("HH:mm")</text>
+                    <text class="axis-label">@(overrun ? "预计完成" : "截止") @ClockLabel(overrun ? schedule.Finish : plan.Deadline, now)</text>
+                </div>
+                <div class="timeline-list">
+                    @foreach (var item in schedule.Tasks)
+                    {
+                        var start = (item.Start - now).TotalMinutes;
+                        var end = (item.End - now).TotalMinutes;
+                        var cutoff = Math.Max(0, timeLeft.TotalMinutes);
+                        var onTimeLength = Math.Max(0, Math.Min(end, cutoff) - start);
+                        var lateStart = Math.Max(start, cutoff);
+                        var lateLength = Math.Max(0, end - lateStart);
+                        <div @key="item.Task.Id" class="timeline-row">
+                            <div class="timeline-row-heading">
+                                <text class="timeline-name">@item.Task.Title</text>
+                                <text class="axis-label">@ClockLabel(item.Start, now) – @ClockLabel(item.End, now)</text>
+                            </div>
+                            <div class="timeline-track">
+                                @if (onTimeLength > 0)
+                                {
+                                    <div class="time-block" style="@BlockStyle(start, onTimeLength, schedule.ScaleMinutes)"></div>
+                                }
+                                @if (lateLength > 0)
+                                {
+                                    <div class="time-block late-block" style="@BlockStyle(lateStart, lateLength, schedule.ScaleMinutes)"></div>
+                                }
+                                <div class="cutoff-mark" style="@cutoffStyle"></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="legend">
+                    <div class="legend-item"><div class="legend-dot"></div><text>预计用时</text></div>
+                    <div class="legend-item"><div class="legend-dot cutoff-dot"></div><text>截止线</text></div>
+                    <div class="legend-item"><div class="legend-dot late-dot"></div><text>超时部分</text></div>
+                </div>
+            }
+            else
+            {
+                <div class="empty-space">
+                    <div class="empty-icon"><Icon Document="@(plan.Tasks.Length == 0 ? LucideIcons.LayoutDashboard : LucideIcons.CircleCheck)" Size="23px" /></div>
+                    <text class="empty-title">@(plan.Tasks.Length == 0 ? "等待安排任务" : "任务已全部完成")</text>
+                    <text class="muted small">@(plan.Tasks.Length == 0 ? "添加任务后，这里会显示预计开始和结束时间。" : "恢复一项待办，即可重新排入时间轴。")</text>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [State] Plan _currentPlan = new(DateTimeOffset.Now.AddHours(3), []);
+    [State] DateTimeOffset _now = DateTimeOffset.Now;
+    [State] Guid? _editingTaskId;
+    [State] string _taskTitle = "";
+    [State] string _taskMinutes = "";
+    [State] bool _editingDeadline;
+    [State] string _deadlineDraft = "";
+    [State] string _message = "";
+
+    readonly PlanStore _store = new(PlanStore.DefaultPath);
+    IDisposable? _tick;
+    bool _canSave = true;
+    const string DeadlineFormat = "yyyy-MM-dd HH:mm";
+
+    protected override void OnMount()
+    {
+        try
+        {
+            CurrentPlan = _store.Load() ?? CurrentPlan;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _canSave = false;
+            Message = "无法读取本地计划，请检查 plan.json 后重新启动。";
+        }
+
+        UpdateClock();
+    }
+
+    protected override void OnUnmount()
+    {
+        _tick?.Dispose();
+        _tick = null;
+    }
+
+    void UpdateClock()
+    {
+        Now = DateTimeOffset.Now;
+        _tick = Root?.Clock?.Schedule(TimeSpan.FromSeconds(1), UpdateClock);
+    }
+
+    void OnTitleChanged(string? value) => TaskTitle = value ?? "";
+    void OnMinutesChanged(string? value) => TaskMinutes = value ?? "";
+    void OnDeadlineChanged(string? value) => DeadlineDraft = value ?? "";
+
+    void OpenDeadlineEditor()
+    {
+        DeadlineDraft = CurrentPlan.Deadline.ToLocalTime().ToString(DeadlineFormat, CultureInfo.InvariantCulture);
+        EditingDeadline = true;
+        Message = "";
+    }
+
+    void CancelDeadline()
+    {
+        EditingDeadline = false;
+        Message = "";
+    }
+
+    /// <summary>按本地时区解释用户输入，保存后立即重新排程。</summary>
+    void SaveDeadline()
+    {
+        if (!DateTime.TryParseExact(DeadlineDraft.Trim(), DeadlineFormat, CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var date) || TimeZoneInfo.Local.IsInvalidTime(date))
+        {
+            Message = "请输入有效的本地时间，格式为 年-月-日 时:分。";
+            return;
+        }
+
+        if (Commit(CurrentPlan with { Deadline = new DateTimeOffset(date) }))
+            EditingDeadline = false;
+    }
+
+    /// <summary>校验表单，用同一个入口新增或更新任务。</summary>
+    void SaveTask()
+    {
+        var title = TaskTitle.Trim();
+        if (title.Length is < 1 or > 48)
+        {
+            Message = "任务名称需为 1 到 48 个字符。";
+            return;
+        }
+
+        if (!int.TryParse(TaskMinutes.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var minutes)
+            || minutes is < 1 or > 1440)
+        {
+            Message = "请输入 1 到 1440 之间的整数分钟。";
+            return;
+        }
+
+        var tasks = CurrentPlan.Tasks;
+        if (EditingTaskId is Guid id)
+        {
+            tasks = Array.ConvertAll(tasks, task =>
+                task.Id == id ? task with { Title = title, Minutes = minutes } : task);
+        }
+        else
+        {
+            tasks = [.. tasks, new PlanTask(Guid.NewGuid(), title, minutes)];
+        }
+
+        if (Commit(CurrentPlan with { Tasks = tasks }))
+            ResetTaskEditor();
+    }
+
+    void EditTask(PlanTask task)
+    {
+        EditingTaskId = task.Id;
+        TaskTitle = task.Title;
+        TaskMinutes = task.Minutes.ToString(CultureInfo.InvariantCulture);
+        Message = "";
+    }
+
+    void ResetTaskEditor()
+    {
+        EditingTaskId = null;
+        TaskTitle = "";
+        TaskMinutes = "";
+        Message = "";
+    }
+
+    void ToggleDone(Guid id)
+    {
+        var tasks = Array.ConvertAll(CurrentPlan.Tasks, task =>
+            task.Id == id ? task with { Done = !task.Done } : task);
+        Commit(CurrentPlan with { Tasks = tasks });
+    }
+
+    void MoveTask(Guid id, int offset)
+    {
+        var tasks = (PlanTask[])CurrentPlan.Tasks.Clone();
+        var index = Array.FindIndex(tasks, task => task.Id == id);
+        var target = index + offset;
+        if (index < 0 || target < 0 || target >= tasks.Length)
+            return;
+
+        (tasks[index], tasks[target]) = (tasks[target], tasks[index]);
+        Commit(CurrentPlan with { Tasks = tasks });
+    }
+
+    void DeleteTask(Guid id)
+    {
+        var tasks = Array.FindAll(CurrentPlan.Tasks, task => task.Id != id);
+        if (Commit(CurrentPlan with { Tasks = tasks }) && EditingTaskId == id)
+            ResetTaskEditor();
+    }
+
+    void LoadExample()
+    {
+        var target = DateTimeOffset.Now.AddHours(3);
+        var deadline = new DateTimeOffset(target.Year, target.Month, target.Day, target.Hour, target.Minute, 0, target.Offset);
+        Commit(new Plan(deadline,
+        [
+            new(Guid.NewGuid(), "写出项目的一句话介绍", 15, Done: true),
+            new(Guid.NewGuid(), "跑通核心功能", 80),
+            new(Guid.NewGuid(), "打磨界面和交互", 55),
+            new(Guid.NewGuid(), "截图并写运行说明", 35),
+            new(Guid.NewGuid(), "提交作品与录屏", 25),
+        ]));
+    }
+
+    /// <summary>持久化成功后再替换可见的计划，保存失败时保留编辑内容。</summary>
+    bool Commit(Plan plan)
+    {
+        if (!_canSave)
+        {
+            Message = "当前计划无法写入。请检查本地文件后重新启动。";
+            return false;
+        }
+
+        try
+        {
+            _store.Save(plan);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Message = "保存失败，请检查本地存储后重试。";
+            return false;
+        }
+
+        CurrentPlan = plan;
+        Now = DateTimeOffset.Now;
+        Message = "";
+        return true;
+    }
+
+    static string Countdown(TimeSpan remaining)
+    {
+        var seconds = Math.Max(0, (long)Math.Ceiling(remaining.TotalSeconds));
+        return $"{seconds / 3600:00}:{seconds / 60 % 60:00}:{seconds % 60:00}";
+    }
+
+    static string Duration(TimeSpan duration)
+    {
+        var minutes = Math.Max(0, (long)Math.Ceiling(duration.TotalMinutes));
+        if (minutes < 60)
+            return $"{minutes} 分钟";
+        return minutes % 60 == 0 ? $"{minutes / 60} 小时" : $"{minutes / 60} 小时 {minutes % 60} 分";
+    }
+
+    static string ClockLabel(DateTimeOffset time, DateTimeOffset now)
+    {
+        var local = time.ToLocalTime();
+        return local.ToString(local.Date == now.ToLocalTime().Date ? "HH:mm" : "MM/dd HH:mm");
+    }
+
+    static string PositionStyle(double fraction)
+        => FormattableString.Invariant($"left:{Math.Clamp(fraction, 0, 1) * 100:0.###}%");
+
+    static string WidthStyle(double fraction)
+        => FormattableString.Invariant($"width:{Math.Clamp(fraction, 0, 1) * 100:0.###}%");
+
+    static string BlockStyle(double start, double length, double scale)
+        => $"{PositionStyle(start / scale)};{WidthStyle(length / scale)}";
+}

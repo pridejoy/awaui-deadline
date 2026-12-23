@@ -1,0 +1,5 @@
+/abc.md
+**/bin/
+**/obj/
+.vs/
+*.user
