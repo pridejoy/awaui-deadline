@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Deadline.Browser/Deadline.Browser.csproj" />
+  <Project Path="Deadline.UI/Deadline.UI.csproj" />
+  <Project Path="Deadline/Deadline.csproj" />
+</Solution>
