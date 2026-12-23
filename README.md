@@ -51,7 +51,7 @@ python -m http.server 8080 --bind 127.0.0.1 --directory src/Deadline.Browser/bin
 
 - [AwAUI 0.3.8](https://github.com/AwAUI/AwAUI) 提供 Desktop、Browser、Markup、Shadcn、Tailwind 和 Lucide 图标。桌面 Debug 构建可用 F12 拾取元素、Ctrl+Shift+I 打开 DevTools。
 - 两端共用 [Deadline.UI](src/Deadline.UI) 的 `.awaui` 组件、CSS 和 C# 排程逻辑。进度表盘与时间轴由应用绘制，计划由 `System.Text.Json` 序列化。
-- 浏览器端使用 [Noto Sans SC](https://fonts.google.com/noto/specimen/Noto+Sans+SC)，随附 [SIL Open Font License 1.1](src/Deadline.Browser/wwwroot/fonts/OFL.txt)。
+- 浏览器端使用 [Noto Sans SC](https://fonts.google.com/noto/specimen/Noto+Sans+SC)（GB2312 常用字子集，约 2.2 MB，覆盖全部界面文案与常用汉字），随附 [SIL Open Font License 1.1](src/Deadline.Browser/wwwroot/fonts/OFL.txt)。
 - 使用 OpenAI Codex 辅助开发、调试和验证。
 
 #AwAUI24H
