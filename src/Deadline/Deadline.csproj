@@ -8,6 +8,17 @@
     <ImplicitUsings>disable</ImplicitUsings>
   </PropertyGroup>
 
+  <!--
+    应用需要真实文化与本地时区：DatePicker 用 CultureInfo.GetCultureInfo("zh-CN") 显示中文月历，
+    SaveDeadline 用 TimeZoneInfo.Local.IsInvalidTime 校验夏令时跳过的时刻。
+    AwAUI 的 SizeOptimized 预设会打开 InvariantGlobalization / InvariantTimezone（只在值为空时设置），
+    一旦开启，静态初始化里的 zh-CN 查找会抛 CultureNotFoundException，应用启动即崩溃。这里显式关掉。
+  -->
+  <PropertyGroup>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <InvariantTimezone>false</InvariantTimezone>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- 桌面应用入口：AwAUI 运行时、标准控件与主题，加 Windows / macOS / Linux 后端（构建时只保留目标平台） -->
     <PackageReference Include="AwAUI.Desktop.App" Version="0.3.8" />
