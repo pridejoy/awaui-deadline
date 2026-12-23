@@ -4,6 +4,10 @@
 
 用 AwAUI 和 C# 写的交稿计划工具。填入截止时间和任务工时，时间轴就会标出超时的部分。你可以拖动任务调整先后顺序，或预留一段交稿时间，逐项查看建议工时，再决定是否采用。
 
+## 下载
+
+不用装 .NET SDK，直接到 [Releases](https://github.com/pridejoy/awaui-deadline/releases) 下载 Windows x64 NativeAOT 单文件便携版 `Deadline.exe`（免安装、无需 .NET 运行时），双击即可运行。每个版本由 GitHub Actions 在推送 `v*` 标签时自动构建发布。
+
 ## Windows 桌面版
 
 ![Windows 桌面版显示四项待办、任务进度表盘和越过截止线的最后一项任务](docs/screenshot.jpg)

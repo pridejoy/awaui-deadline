@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的标签（例如 v1.0.0）'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      # 推送标签时用标签名；手动触发时用输入框里的标签名
+      - name: Resolve release tag
+        id: tag
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      # SizeOptimized 是 AwAUI 的体积裁剪预设：剥离符号、去掉 .pdb，
+      # 输出单个自包含的原生 exe（免安装、无需 .NET 运行时）
+      - name: Publish Windows x64 NativeAOT (single-file portable)
+        run: dotnet publish src/Deadline -c Release -r win-x64 -p:NativeAot=true -p:SizeOptimized=true -o dist/windows
+
+      - name: Create release and attach Deadline.exe
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.value }}
+          name: 交稿倒计时 ${{ steps.tag.outputs.value }}
+          files: dist/windows/Deadline.exe
+          body: |
+            AwAUI 24 小时 AI 造物赛参赛作品「交稿倒计时」。
+
+            Windows x64 NativeAOT 单文件便携版（免安装、无需 .NET 运行时），下载 `Deadline.exe` 直接运行即可。
+
+            在线 WebAssembly 版：https://pridejoy.github.io/awaui-deadline/
+          draft: false
+          prerelease: false
