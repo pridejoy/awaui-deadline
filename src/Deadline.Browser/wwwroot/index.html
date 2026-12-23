@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>交稿倒计时</title>
+  <link rel="icon" href="data:,">
+  <style>
+    html, body { margin: 0; height: 100%; background: #f4f6fa; }
+    #app { display: block; width: 100%; height: 100%; }
+    #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #415578; font: 16px system-ui; }
+  </style>
+</head>
+<body>
+  <canvas id="app" aria-label="交稿倒计时"></canvas>
+  <div id="loading" role="status">正在载入交稿计划…</div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

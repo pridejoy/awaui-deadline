@@ -1,0 +1,55 @@
+name: Build Windows and publish WebAssembly
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish Windows x64 NativeAOT
+        run: dotnet publish src/Deadline -c Release -r win-x64 -p:NativeAot=true -o dist/windows
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Deadline-win-x64
+          path: |
+            dist/windows/*
+            !dist/windows/*.pdb
+          if-no-files-found: error
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish browser app
+        run: dotnet publish src/Deadline.Browser -c Release -o dist/browser -p:CompressionEnabled=false
+      - uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: dist/browser/wwwroot
+
+  pages:
+    needs: browser
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5.0.1
+        id: deploy

@@ -6,21 +6,14 @@
     <RootNamespace>Deadline</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <AwAUIMarkupBuiltInNamespaces>none</AwAUIMarkupBuiltInNamespaces>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- 桌面应用入口：AwAUI 运行时、标准控件与主题，加 Windows / macOS / Linux 后端（构建时只保留目标平台） -->
     <PackageReference Include="AwAUI.Desktop.App" Version="0.3.8" />
-    <PackageReference Include="AwAUI.Markup" Version="0.3.8" />
-    <PackageReference Include="AwAUI.Shadcn" Version="0.3.8" />
-    <PackageReference Include="AwAUI.Tailwind" Version="0.3.8" />
-    <PackageReference Include="AwAUI.Icons.Lucide" Version="0.3.8" />
+    <ProjectReference Include="../Deadline.UI/Deadline.UI.csproj" />
     <!-- 只在 Debug 引用：Release 构建与 dotnet publish（默认 Release）的输出里没有 DevTools 程序集；Program.cs 用 #if DEBUG 对应 -->
     <PackageReference Include="AwAUI.DevTools" Version="0.3.8" Condition="'$(Configuration)' == 'Debug'" />
   </ItemGroup>
 
-  <ItemGroup>
-    <AwAUITailwindStylesheet Include="Styles/app.css" />
-  </ItemGroup>
 </Project>

@@ -1,0 +1,8 @@
+<div class="dial">
+    <Icon Document="@PlannerIcons.Progress(Percent)" Size="104px" />
+    <div class="dial-center"><text class="dial-value">@(Percent)%</text></div>
+</div>
+
+@code {
+    public int Percent { get; set; }
+}

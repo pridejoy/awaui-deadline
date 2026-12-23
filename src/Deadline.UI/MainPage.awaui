@@ -1,0 +1,351 @@
+@using System.Globalization
+
+@{
+    var plan = CurrentPlan;
+    var now = Now;
+    var schedule = Schedule.Calculate(plan, now);
+    var timeLeft = plan.Deadline - now;
+    var expired = timeLeft <= TimeSpan.Zero;
+    var pending = schedule.Tasks.Count > 0;
+    var overrun = pending && schedule.Buffer < TimeSpan.Zero;
+    var progress = plan.Tasks.Length == 0 ? 0 : (int)Math.Round(100.0 * schedule.CompletedCount / plan.Tasks.Length);
+    var preview = Previewing ? schedule.Suggest(plan, Reserve) : null;
+    var cutoff = Math.Max(0, timeLeft.TotalMinutes);
+    var deadlineStyle = PositionStyle(schedule.DeadlinePosition);
+}
+
+<div class="@(plan.Dark ? "workspace dark" : "workspace")">
+    <div class="app-header">
+        <div class="brand">
+            <div class="brand-icon"><Icon Document="@PlannerIcons.Timer" Size="25px" /></div>
+            <text class="app-title">交稿倒计时</text>
+        </div>
+        <div class="actions">
+            <AwAUI.Shadcn.Button Variant="ButtonVariant.Outline" Class="header-button" @onclick="OpenDeadlineEditor">
+                <Icon Document="@LucideIcons.Calendar" Size="16px" />
+                截止 @plan.Deadline.ToLocalTime().ToString("MM 月 dd 日  HH:mm")
+                <Icon Document="@LucideIcons.ChevronDown" Size="14px" />
+            </AwAUI.Shadcn.Button>
+            <AwAUI.Shadcn.Button Variant="ButtonVariant.Outline" Class="header-button theme-button" @onclick="ToggleTheme"
+                    aria-label="@(plan.Dark ? "切换浅色模式" : "切换深色模式")">
+                <Icon Document="@(plan.Dark ? LucideIcons.Sun : LucideIcons.Moon)" Size="17px" />
+            </AwAUI.Shadcn.Button>
+        </div>
+    </div>
+
+    @if (Message.Length > 0)
+    {
+        <div class="notice"><Icon Document="@LucideIcons.TriangleAlert" Size="16px" /><text>@Message</text></div>
+    }
+
+    <div class="overview">
+        <div class="countdown">
+            <div class="countdown-label">
+                <div class="@(expired ? "pulse expired" : "pulse")"></div>
+                <text>@(expired ? "已过截止时间" : "距离交稿")</text>
+            </div>
+            <text class="countdown-time">@Countdown(timeLeft)</text>
+        </div>
+        <div class="metrics">
+            <div class="metric">
+                <text class="metric-label">预计完成</text>
+                <text class="metric-value">@(pending ? schedule.Finish.ToLocalTime().ToString("HH:mm") : "—")</text>
+                <text class="metric-note">@(pending ? FinishDay(schedule.Finish, now) : plan.Tasks.Length > 0 ? "任务已全部完成" : "等待安排任务")</text>
+            </div>
+            <div class="metric">
+                <text class="metric-label">@(overrun ? "预计超时" : "交稿余量")</text>
+                <text class="@(overrun ? "metric-value coral" : "metric-value mint")">@(pending ? BufferLabel(schedule.Buffer) : "—")</text>
+                <text class="metric-note">@(expired ? "截止时间已过" : overrun ? "需要调整计划" : pending ? "按计划可完成" : "暂无待办")</text>
+            </div>
+        </div>
+        <div class="completion">
+            <ProgressDial Percent="@progress" />
+            <div class="completion-copy">
+                <text class="metric-label">已完成</text>
+                <text class="metric-value">@schedule.CompletedCount / @plan.Tasks.Length</text>
+            </div>
+        </div>
+    </div>
+
+    <div class="panels">
+        <div class="panel">
+            <div class="panel-header">
+                <div class="panel-heading">
+                    <Icon Document="@PlannerIcons.List" Size="20px" />
+                    <text class="panel-title">任务清单</text>
+                </div>
+                @if (plan.Tasks.Length == 0)
+                {
+                    <AwAUI.Shadcn.Button Variant="ButtonVariant.Outline" Class="subtle" @onclick="LoadExample">使用示例</AwAUI.Shadcn.Button>
+                }
+                else
+                {
+                    <text class="muted small">@schedule.Tasks.Count 项待办 · @Duration(schedule.Work)</text>
+                }
+            </div>
+
+            <div class="task-list">
+                @if (plan.Tasks.Length == 0)
+                {
+                    <div class="empty-space">
+                        <div class="empty-icon"><Icon Document="@PlannerIcons.List" Size="26px" /></div>
+                        <text class="empty-title">交稿前要做哪些事？</text>
+                        <text class="muted small">添加第一项任务，或载入一份参赛计划。</text>
+                    </div>
+                }
+                @for (var i = 0; i < plan.Tasks.Length; i++)
+                {
+                    var task = plan.Tasks[i];
+                    <div @key="task.Id" class="@(task.Id == EditingTaskId ? "task-row selected-task" : "task-row")">
+                        <div class="grip" aria-label="拖动排序"
+                             @onpointerdown="e => BeginDrag(e, task.Id)" @onpointermove="TrackDrag"
+                             @onpointerup="FinishDrag" @onpointercancel="ClearDrag">
+                            <Icon Document="@LucideIcons.GripVertical" Size="16px" />
+                        </div>
+                        <AwAUI.Shadcn.Button Variant="ButtonVariant.Outline" Class="@(task.Done ? "task-check checked" : "task-check")"
+                                aria-label="@(task.Done ? "恢复为待办" : "标记完成")" @onclick="() => ToggleDone(task.Id)">
+                            @if (task.Done)
+                            {
+                                <Icon Document="@LucideIcons.Check" Size="14px" />
+                            }
+                        </AwAUI.Shadcn.Button>
+                        <text class="@(task.Done ? "task-name done-name" : "task-name")" @ondblclick="() => EditTask(task)">@task.Title</text>
+                        <text class="task-time">@task.Minutes 分钟</text>
+                        <div class="row-actions">
+                            <AwAUI.Shadcn.Button Variant="ButtonVariant.Ghost" Class="icon-action" Disabled="@(i == 0)" aria-label="上移" @onclick="() => MoveTask(task.Id, -1)">
+                                <Icon Document="@LucideIcons.ChevronUp" Size="15px" />
+                            </AwAUI.Shadcn.Button>
+                            <AwAUI.Shadcn.Button Variant="ButtonVariant.Ghost" Class="icon-action" Disabled="@(i == plan.Tasks.Length - 1)" aria-label="下移" @onclick="() => MoveTask(task.Id, 1)">
+                                <Icon Document="@LucideIcons.ChevronDown" Size="15px" />
+                            </AwAUI.Shadcn.Button>
+                            <AwAUI.Shadcn.Button Variant="ButtonVariant.Ghost" Class="icon-action" aria-label="编辑" @onclick="() => EditTask(task)">
+                                <Icon Document="@PlannerIcons.Pencil" Size="15px" />
+                            </AwAUI.Shadcn.Button>
+                            <AwAUI.Shadcn.Button Variant="ButtonVariant.Ghost" Class="icon-action delete-action" aria-label="删除" @onclick="() => DeleteTask(task.Id)">
+                                <Icon Document="@LucideIcons.X" Size="16px" />
+                            </AwAUI.Shadcn.Button>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            @if (UndoLabel.Length > 0)
+            {
+                <div class="undo-bar">
+                    <text class="small">@UndoLabel</text>
+                    <AwAUI.Shadcn.Button Variant="ButtonVariant.Ghost" Class="undo-button" @onclick="UndoChange">撤销</AwAUI.Shadcn.Button>
+                </div>
+            }
+            <div class="task-editor">
+                <div class="task-title-field">
+                    <text class="field-label">@(EditingTaskId is null ? "新任务" : "编辑任务")</text>
+                    <AwAUI.Shadcn.Input Value="@TaskTitle" ValueChanged="OnTitleChanged" Placeholder="要做什么？" OnSubmit="_ => SaveTask()" />
+                </div>
+                <div class="minutes-field">
+                    <text class="field-label">分钟</text>
+                    <AwAUI.Shadcn.Input Value="@TaskMinutes" ValueChanged="OnMinutesChanged" Placeholder="30" OnSubmit="_ => SaveTask()" />
+                </div>
+                <AwAUI.Shadcn.Button Class="primary-action" @onclick="SaveTask">
+                    <Icon Document="@(EditingTaskId is null ? LucideIcons.Plus : LucideIcons.Check)" Size="16px" />
+                    @(EditingTaskId is null ? "添加" : "保存")
+                </AwAUI.Shadcn.Button>
+                @if (EditingTaskId is not null)
+                {
+                    <AwAUI.Shadcn.Button Variant="ButtonVariant.Ghost" Class="cancel" @onclick="ResetTaskEditor">取消</AwAUI.Shadcn.Button>
+                }
+            </div>
+        </div>
+
+        <div class="@(EditingDeadline ? "panel date-panel" : "panel")">
+            @if (EditingDeadline)
+            {
+                <div class="panel-header">
+                    <div class="panel-heading">
+                        <Icon Document="@LucideIcons.Calendar" Size="19px" />
+                        <text class="panel-title">设置截止时间</text>
+                    </div>
+                    <text class="muted small">本地时间</text>
+                </div>
+                <div class="date-form">
+                    <text class="field-label">交稿日期</text>
+                    <DatePicker SelectedDate="@DraftDate" SelectedDateChanged="day => DraftDate = day"
+                                Culture="@Chinese" IsSelectedDateControlled="true" Format="yyyy-MM-dd"
+                                Placeholder="选择日期" FirstDayOfWeek="@DayOfWeek.Monday" />
+                    <text class="field-label">交稿时间</text>
+                    <div class="actions">
+                        <AwAUI.Shadcn.Button Variant="ButtonVariant.Outline" Class="subtle" @onclick="() => AdjustTime(-15)">−15 分</AwAUI.Shadcn.Button>
+                        <AwAUI.Shadcn.Input Class="time-input" Value="@DraftTime" ValueChanged="value => DraftTime = value ?? string.Empty"
+                               Placeholder="HH:mm" OnSubmit="_ => SaveDeadline()" />
+                        <AwAUI.Shadcn.Button Variant="ButtonVariant.Outline" Class="subtle" @onclick="() => AdjustTime(15)">+15 分</AwAUI.Shadcn.Button>
+                    </div>
+                    <text class="field-label">快速选择</text>
+                    <div class="actions presets">
+                        <AwAUI.Shadcn.Button Variant="ButtonVariant.Outline" Class="subtle" @onclick="() => SetDeadlineDraft(DateTime.Now.AddHours(3))">3 小时后</AwAUI.Shadcn.Button>
+                        <AwAUI.Shadcn.Button Variant="ButtonVariant.Outline" Class="subtle" @onclick="() => SetDeadlineDraft(DateTime.Today.AddDays(1).AddMinutes(-1))">今天 23:59</AwAUI.Shadcn.Button>
+                        <AwAUI.Shadcn.Button Variant="ButtonVariant.Outline" Class="subtle" @onclick="() => SetDeadlineDraft(DateTime.Today.AddDays(1).AddHours(10))">明天 10:00</AwAUI.Shadcn.Button>
+                    </div>
+                </div>
+                <div class="footer">
+                    <AwAUI.Shadcn.Button Variant="ButtonVariant.Ghost" Class="cancel" @onclick="CancelDeadline">取消</AwAUI.Shadcn.Button>
+                    <AwAUI.Shadcn.Button Class="primary-action" @onclick="SaveDeadline">保存截止时间</AwAUI.Shadcn.Button>
+                </div>
+            }
+            else if (Previewing)
+            {
+                <div class="panel-header">
+                    <div class="panel-heading">
+                        <Icon Document="@PlannerIcons.Adjust" Size="20px" />
+                        <text class="panel-title">调整工时</text>
+                    </div>
+                    <AwAUI.Shadcn.Button Variant="ButtonVariant.Ghost" Class="cancel" @onclick="CloseSuggestion">返回时间轴</AwAUI.Shadcn.Button>
+                </div>
+                <div class="reserve">
+                    <text class="muted small">交稿前预留</text>
+                    @foreach (var minutes in ReserveOptions)
+                    {
+                        <AwAUI.Shadcn.Button @key="minutes" Variant="ButtonVariant.Outline" Class="@(Reserve == minutes ? "subtle chosen" : "subtle")"
+                                @onclick="() => Reserve = minutes">@minutes 分</AwAUI.Shadcn.Button>
+                    }
+                </div>
+                @if (preview is not null)
+                {
+                    <text class="muted small explanation">按原工时比例缩短，已完成的任务保留原工时。</text>
+                    <div class="timeline-list">
+                        @for (var i = 0; i < preview.Length; i++)
+                        {
+                            var before = plan.Tasks[i];
+                            var after = preview[i];
+                            @if (!after.Done)
+                            {
+                                <div @key="after.Id" class="proposal-row">
+                                    <text class="task-name">@after.Title</text>
+                                    <text class="muted">@before.Minutes</text>
+                                    <Icon Document="@LucideIcons.ArrowRight" Size="15px" />
+                                    <text class="new-time">@after.Minutes 分钟</text>
+                                </div>
+                            }
+                        }
+                    </div>
+                    <div class="footer">
+                        <text class="task-name">共缩短 @((int)Math.Ceiling(-schedule.Buffer.TotalMinutes) + Reserve) 分钟</text>
+                        <AwAUI.Shadcn.Button Class="primary-action" @onclick="() => ApplySuggestion(preview)">应用建议</AwAUI.Shadcn.Button>
+                    </div>
+                }
+                else
+                {
+                    <div class="empty-space">
+                        <text class="empty-title">时间不足以安排全部待办</text>
+                        <text class="muted small">每项至少需要 1 分钟。可减少预留或延后交稿。</text>
+                        <AwAUI.Shadcn.Button Class="primary-action" @onclick="OpenDeadlineEditor">调整截止时间</AwAUI.Shadcn.Button>
+                    </div>
+                }
+            }
+            else
+            {
+                <div class="panel-header">
+                    <div class="panel-heading">
+                        <Icon Document="@PlannerIcons.Timeline" Size="20px" />
+                        <text class="panel-title">时间轴</text>
+                    </div>
+                    @if (pending)
+                    {
+                        <div class="legend">
+                            <div class="legend-item"><div class="legend-dot"></div><text>计划</text></div>
+                            <div class="legend-item"><div class="legend-dot cutoff-dot"></div><text>截止</text></div>
+                            <div class="legend-item"><div class="legend-dot late-dot"></div><text>超时</text></div>
+                        </div>
+                    }
+                </div>
+                @if (pending)
+                {
+                    <div class="timeline-axis">
+                        <text class="axis-label">现在 @now.ToLocalTime().ToString("HH:mm")</text>
+                        <text class="axis-label">@ClockLabel(now.AddMinutes(schedule.ScaleMinutes / 2), now)</text>
+                        <text class="axis-label">@(overrun ? "完成" : "截止") @ClockLabel(overrun ? schedule.Finish : plan.Deadline, now)</text>
+                    </div>
+                    <div class="timeline-list">
+                        @foreach (var item in schedule.Tasks)
+                        {
+                            var start = (item.Start - now).TotalMinutes;
+                            var end = (item.End - now).TotalMinutes;
+                            var onTimeLength = Math.Max(0, Math.Min(end, cutoff) - start);
+                            var lateStart = Math.Max(start, cutoff);
+                            var lateLength = Math.Max(0, end - lateStart);
+                            <div @key="item.Task.Id" class="timeline-row">
+                                <div class="timeline-row-heading">
+                                    <text class="timeline-name">@item.Task.Title</text>
+                                    <text class="axis-label">@ClockLabel(item.Start, now) – @ClockLabel(item.End, now)</text>
+                                </div>
+                                <div class="timeline-track">
+                                    <div class="tick quarter"></div>
+                                    <div class="tick half"></div>
+                                    <div class="tick third-quarter"></div>
+                                    @if (onTimeLength > 0)
+                                    {
+                                        <div class="time-block" style="@BlockStyle(start, onTimeLength, schedule.ScaleMinutes)"></div>
+                                    }
+                                    @if (lateLength > 0)
+                                    {
+                                        <div class="time-block late-block" style="@BlockStyle(lateStart, lateLength, schedule.ScaleMinutes)"></div>
+                                    }
+                                    <div class="cutoff-mark" style="@deadlineStyle"></div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    @if (overrun)
+                    {
+                        <div class="insight warning">
+                            <Icon Document="@LucideIcons.TriangleAlert" Size="18px" />
+                            <text class="task-name">@(expired ? "截止时间已过" : $"需缩短 {Math.Ceiling(-schedule.Buffer.TotalMinutes)} 分钟")</text>
+                            @if (cutoff < schedule.Tasks.Count)
+                            {
+                                <AwAUI.Shadcn.Button Class="insight-action" @onclick="OpenDeadlineEditor">调整截止时间</AwAUI.Shadcn.Button>
+                            }
+                            else
+                            {
+                                <AwAUI.Shadcn.Button Class="insight-action" @onclick="ShowSuggestion">
+                                    <Icon Document="@PlannerIcons.Adjust" Size="15px" />工时建议
+                                </AwAUI.Shadcn.Button>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="insight">
+                            <Icon Document="@LucideIcons.CircleCheck" Size="18px" />
+                            <text class="task-name">按当前安排，最晚可在 @ClockLabel(plan.Deadline - schedule.Work, now) 开始</text>
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div class="empty-space">
+                        <div class="empty-icon"><Icon Document="@(plan.Tasks.Length == 0 ? PlannerIcons.Timeline : LucideIcons.CircleCheck)" Size="26px" /></div>
+                        <text class="empty-title">@(plan.Tasks.Length == 0 ? "等待安排任务" : "任务已全部完成")</text>
+                        <text class="muted small">@(plan.Tasks.Length == 0 ? "添加任务后，这里会显示每项任务的起止时间。" : "所有待办都已勾选，可以交稿了。")</text>
+                    </div>
+                }
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
+    static readonly int[] ReserveOptions = [0, 5, 15, 30];
+
+    [State] Plan _currentPlan = new(DateTimeOffset.Now.AddHours(3), []);
+    [State] DateTimeOffset _now = DateTimeOffset.Now;
+    [State] Guid? _editingTaskId;
+    [State] string _taskTitle = "";
+    [State] string _taskMinutes = "";
+    [State] bool _editingDeadline;
+    [State] DateTime? _draftDate;
+    [State] string _draftTime = "";
+    [State] string _message = "";
+    [State] bool _previewing;
+    [State] int _reserve;
+    [State] string _undoLabel = "";
+}
